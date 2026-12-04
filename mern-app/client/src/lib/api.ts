@@ -17,7 +17,10 @@ async function requestJson<T>(
 ): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init);
   if (!res.ok) {
-    let msg = `Request failed (${res.status})`;
+    let msg =
+      res.status === 413
+        ? "Upload too large (Vercel limits request bodies to 4.5 MB)."
+        : `Request failed (${res.status})`;
     try {
       const errBody = await res.json();
       if (typeof errBody?.detail === "string") {

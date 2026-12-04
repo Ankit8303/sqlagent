@@ -136,7 +136,7 @@ export function createChatRouter(graph: CompiledChatGraph): Router {
 
       const body = parsed.data;
       let tablesXml = body.tables_schema_xml ?? "";
-      let dialect: SqlDialect = "duckdb";
+      let dialect: SqlDialect = "sqlite";
       if (body.connection_id) {
         const connectorType = await connectionService.getConnectionType(
           body.connection_id,

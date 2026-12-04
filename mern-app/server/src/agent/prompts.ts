@@ -1,7 +1,26 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import nunjucks from "nunjucks";
 import { env } from "../config/env.js";
 
-const njkEnv = nunjucks.configure(env.promptsDir, {
+function resolvePromptsDir(): string {
+  const __dirname = path.dirname(fileURLToPath(import.meta.url));
+  const candidates = [
+    env.promptsDir,
+    path.join(process.cwd(), "mern-app", "prompts"),
+    path.join(process.cwd(), "prompts"),
+    path.resolve(__dirname, "../../../prompts"),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, "system.njk"))) {
+      return dir;
+    }
+  }
+  return env.promptsDir;
+}
+
+const njkEnv = nunjucks.configure(resolvePromptsDir(), {
   autoescape: false,
   trimBlocks: true,
   lstripBlocks: true,

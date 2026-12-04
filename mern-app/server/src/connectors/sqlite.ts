@@ -1,29 +1,52 @@
-import { type Client, createClient } from "@libsql/client";
+import type { Client } from "@libsql/client/web";
 import type {
   DatabaseConnector,
   DbConnectionConfig,
   TableInfo,
 } from "./base.js";
 
+function isRemoteLibsqlUrl(url: string): boolean {
+  return /^(libsql|https?|wss?):\/\//i.test(url);
+}
+
 export class SQLiteConnector implements DatabaseConnector {
-  private client: Client;
+  private url: string;
+  private authToken?: string;
+  private clientPromise: Promise<Client> | null = null;
 
   constructor(config: DbConnectionConfig) {
-    const url =
+    this.url =
       config.connectionUri?.trim() ||
       (config.database?.startsWith("file:")
         ? config.database
         : `file:${config.database || ":memory:"}`);
+    this.authToken = config.authToken;
+  }
 
-    this.client = createClient({
-      url,
-      ...(config.authToken ? { authToken: config.authToken } : {}),
-    });
+  private async getClient(): Promise<Client> {
+    if (!this.clientPromise) {
+      this.clientPromise = (async () => {
+        if (isRemoteLibsqlUrl(this.url)) {
+          const { createClient } = await import("@libsql/client/web");
+          return createClient({
+            url: this.url,
+            ...(this.authToken ? { authToken: this.authToken } : {}),
+          });
+        }
+        const { createClient } = await import("@libsql/client");
+        return createClient({
+          url: this.url,
+          ...(this.authToken ? { authToken: this.authToken } : {}),
+        });
+      })();
+    }
+    return this.clientPromise;
   }
 
   async testConnection(): Promise<boolean> {
     try {
-      await this.client.execute("SELECT 1");
+      const client = await this.getClient();
+      await client.execute("SELECT 1");
       return true;
     } catch {
       return false;
@@ -31,7 +54,8 @@ export class SQLiteConnector implements DatabaseConnector {
   }
 
   async introspectSchema(): Promise<TableInfo[]> {
-    const tblRes = await this.client.execute(
+    const client = await this.getClient();
+    const tblRes = await client.execute(
       `SELECT name FROM sqlite_master
        WHERE type IN ('table', 'view')
          AND name NOT LIKE 'sqlite_%'
@@ -44,7 +68,7 @@ export class SQLiteConnector implements DatabaseConnector {
       const tableName = String(row.name ?? row[0] ?? "");
       if (!tableName) continue;
       const escaped = tableName.replace(/"/g, '""');
-      const colRes = await this.client.execute(`PRAGMA table_info("${escaped}")`);
+      const colRes = await client.execute(`PRAGMA table_info("${escaped}")`);
       const columns = colRes.rows.map((c) => ({
         name: String(c.name ?? c[1] ?? ""),
         dataType: String(c.type ?? c[2] ?? "TEXT") || "TEXT",
@@ -55,7 +79,8 @@ export class SQLiteConnector implements DatabaseConnector {
   }
 
   async executeQuery(query: string, limit = 50) {
-    const res = await this.client.execute(query);
+    const client = await this.getClient();
+    const res = await client.execute(query);
     if (!res.columns || res.columns.length === 0) {
       return {
         message: "Query executed successfully",
@@ -78,6 +103,10 @@ export class SQLiteConnector implements DatabaseConnector {
   }
 
   async close(): Promise<void> {
-    this.client.close();
+    if (this.clientPromise) {
+      const client = await this.clientPromise;
+      client.close();
+      this.clientPromise = null;
+    }
   }
 }

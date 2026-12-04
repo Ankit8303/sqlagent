@@ -69,12 +69,26 @@ if (parsed.ENCRYPTION_KEY) {
   );
 }
 
+const extraVercelOrigins = [
+  process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "",
+  process.env.VERCEL_PROJECT_PRODUCTION_URL
+    ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+    : "",
+].filter(Boolean);
+
+const corsOrigins = Array.from(
+  new Set([
+    ...parsed.CORS_ORIGINS.split(",")
+      .map((o) => o.trim())
+      .filter(Boolean),
+    ...extraVercelOrigins,
+  ])
+);
+
 export const env = {
   ...parsed,
   isProduction: parsed.NODE_ENV === "production",
-  corsOrigins: parsed.CORS_ORIGINS.split(",")
-    .map((o) => o.trim())
-    .filter(Boolean),
+  corsOrigins,
   encryptionKey: resolvedEncryptionKey,
   promptsDir: path.join(ROOT_DIR, "prompts"),
 };

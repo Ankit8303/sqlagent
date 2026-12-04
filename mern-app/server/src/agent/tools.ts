@@ -111,7 +111,11 @@ export function createQueryExecutorTool(getState: () => ChatGraphState) {
               queryToRun,
               state.apiKeyId || undefined
             )
-          : await duckdbService.executeQuery(queryToRun, 50);
+          : await duckdbService.executeQuery(
+              queryToRun,
+              50,
+              state.apiKeyId || undefined
+            );
 
         const rowCount = execResult.results?.length ?? 0;
 

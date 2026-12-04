@@ -15,6 +15,9 @@ import { usageRouter } from "./routes/usage.js";
 
 export function createApp(graph?: CompiledChatGraph): Express {
   const app = express();
+  if (process.env.VERCEL || env.isProduction) {
+    app.set("trust proxy", 1);
+  }
   app.use(express.json({ limit: "2mb" }));
   app.use(
     cors({
@@ -39,7 +42,7 @@ export function createApp(graph?: CompiledChatGraph): Express {
   app.use("/v1/api", api);
 
   const clientDist = path.join(ROOT_DIR, "client", "dist");
-  if (env.isProduction && fs.existsSync(clientDist)) {
+  if (!process.env.VERCEL && env.isProduction && fs.existsSync(clientDist)) {
     app.use(express.static(clientDist));
     app.get("/{*splat}", (_req, res) => {
       res.sendFile(path.join(clientDist, "index.html"));

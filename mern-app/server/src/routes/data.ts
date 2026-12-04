@@ -1,18 +1,19 @@
 import crypto from "node:crypto";
-import fs from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
 import { tablesToXml } from "../connectors/base.js";
 import { duckdbService } from "../connectors/duckdb.js";
-import { requireApiKey } from "../middleware/auth.js";
+import { type AuthenticatedRequest, requireApiKey } from "../middleware/auth.js";
 
 export const dataRouter = Router();
 
+const maxUploadBytes = process.env.VERCEL
+  ? 4 * 1024 * 1024
+  : 50 * 1024 * 1024;
+
 const upload = multer({
-  dest: path.join(os.tmpdir(), "text-to-sql-uploads"),
-  limits: { fileSize: 50 * 1024 * 1024 },
+  storage: multer.memoryStorage(),
+  limits: { fileSize: maxUploadBytes },
 });
 
 const SAFE_TABLE_RE = /^[A-Za-z0-9_]+$/;
@@ -28,7 +29,7 @@ dataRouter.post(
   "/data/upload",
   requireApiKey,
   upload.array("files"),
-  async (req, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const files = (req.files as Express.Multer.File[]) ?? [];
     if (files.length === 0) {
       res.status(400).json({ detail: "No CSV files uploaded" });
@@ -41,9 +42,11 @@ dataRouter.post(
         const tableName = makeSafeTableName(
           file.originalname || "uploaded_file.csv"
         );
-        const tableInfo = await duckdbService.loadCsvFromFile(
+        const tableInfo = await duckdbService.loadCsvFromBuffer(
           tableName,
-          file.path
+          file.buffer,
+          req.apiKeyId,
+          file.originalname || ""
         );
         tables.push(tableInfo);
       }
@@ -56,28 +59,28 @@ dataRouter.post(
     } catch (err) {
       res.status(400).json({
         detail:
-          err instanceof Error ? err.message : "Failed to load CSV into DuckDB",
+          err instanceof Error ? err.message : "Failed to load CSV",
       });
-    } finally {
-      await Promise.all(
-        files.map((f) => fs.unlink(f.path).catch(() => undefined))
-      );
     }
   }
 );
 
-dataRouter.get("/data/tables", requireApiKey, async (_req, res) => {
-  const tables = await duckdbService.listTables();
-  res.json({
-    tables,
-    total_tables: tables.length,
-  });
-});
+dataRouter.get(
+  "/data/tables",
+  requireApiKey,
+  async (req: AuthenticatedRequest, res) => {
+    const tables = await duckdbService.listTables(req.apiKeyId);
+    res.json({
+      tables,
+      total_tables: tables.length,
+    });
+  }
+);
 
 dataRouter.delete(
   "/data/tables/:tableName",
   requireApiKey,
-  async (req, res) => {
+  async (req: AuthenticatedRequest, res) => {
     const tableName = String(req.params.tableName);
     if (!SAFE_TABLE_RE.test(tableName)) {
       res.status(400).json({
@@ -87,7 +90,7 @@ dataRouter.delete(
       return;
     }
     try {
-      await duckdbService.dropTable(tableName);
+      await duckdbService.dropTable(tableName, req.apiKeyId);
       res.json({
         status: "success",
         message: `Table '${tableName}' dropped successfully`,
@@ -100,11 +103,15 @@ dataRouter.delete(
   }
 );
 
-dataRouter.delete("/data/tables", requireApiKey, async (_req, res) => {
-  const dropped = await duckdbService.clearAllTables();
-  res.json({
-    status: "success",
-    dropped_tables: dropped,
-    count: dropped.length,
-  });
-});
+dataRouter.delete(
+  "/data/tables",
+  requireApiKey,
+  async (req: AuthenticatedRequest, res) => {
+    const dropped = await duckdbService.clearAllTables(req.apiKeyId);
+    res.json({
+      status: "success",
+      dropped_tables: dropped,
+      count: dropped.length,
+    });
+  }
+);
